@@ -287,7 +287,9 @@ def serve(
     if host == "0.0.0.0":
         ip = lan_ip()
         if ip:
-            print(f"Dal telefono (stessa rete): http://{ip}:{port}")
+            print(f"Da altri dispositivi sulla stessa rete: http://{ip}:{port}")
+            print("  (se gira in una VM VMware/VirtualBox in NAT, usa invece l'IP del PC host")
+            print("   e configura l'inoltro della porta)")
         if password:
             print("Accesso protetto da password (nome utente: qualsiasi).")
         else:
