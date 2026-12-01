@@ -34,6 +34,7 @@ STATES = {
             "filter_left": 76,
         },
     },
+    "sensor.bomber_charging_status": {"state": "charging_completed", "attributes": {}},
     "camera.bomber_map": {
         "state": "2026-12-01T13:00:00",
         "attributes": {
@@ -106,6 +107,10 @@ def test_status_is_normalized(ha):
     assert st["error"] == "NO_ERROR"
     assert st["suction_level"] == "STANDARD"
     assert st["battery"] == 100
+    assert st["charging_status"] == "CHARGING_COMPLETED"  # dal sensore dedicato
+    del FakeHA.states["sensor.bomber_charging_status"]
+    fallback = HomeAssistantRobot(ha.client, "vacuum.bomber")
+    assert fallback.status()["charging_status"] == "CHARGING"  # dall'attributo booleano
     assert ha.consumables() == {"filter_left": 76, "main_brush_left": 93}
 
 

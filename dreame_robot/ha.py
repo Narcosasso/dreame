@@ -123,6 +123,7 @@ class HomeAssistantRobot:
         self.entity_id = entity_id
         self.map_entity = map_entity or f"camera.{entity_id.split('.', 1)[1]}_map"
         self._rooms: list[dict[str, Any]] = []
+        self._no_charging_sensor = False
 
     # --- helper --------------------------------------------------------------
     def _vacuum(self) -> dict[str, Any]:
@@ -142,7 +143,7 @@ class HomeAssistantRobot:
             "state": st.get("state"),
             "error": a.get("error"),
             "battery": a.get("battery", a.get("battery_level")),
-            "charging_status": a.get("charging"),
+            "charging_status": self._charging_status(a),
             "status": a.get("status"),
             "cleaning_time": a.get("cleaning_time"),
             "cleaned_area": a.get("cleaned_area"),
@@ -153,6 +154,25 @@ class HomeAssistantRobot:
         if raw:
             return values
         return {k: (v if k in ("battery", "cleaning_time", "cleaned_area") else _norm(v)) for k, v in values.items()}
+
+    def _charging_status(self, attrs: dict[str, Any]) -> Any:
+        """Stato di carica: preferisce il sensore dedicato (es. 'charging_completed').
+
+        L'attributo booleano 'charging' del vacuum e' False anche a carica
+        completata, quindi lo usiamo solo come ripiego.
+        """
+        sensor = f"sensor.{self.entity_id.split('.', 1)[1]}_charging_status"
+        if not self._no_charging_sensor:
+            try:
+                value = self.client.state(sensor).get("state")
+                if value not in (None, "unknown", "unavailable"):
+                    return value
+            except HomeAssistantError:
+                self._no_charging_sensor = True
+        charging = attrs.get("charging")
+        if charging is None:
+            return None
+        return "charging" if charging else "not_charging"
 
     def consumables(self) -> dict[str, Any]:
         a = self._vacuum().get("attributes", {})

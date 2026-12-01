@@ -229,7 +229,12 @@ def make_handler(controller: Controller):
 
 def serve(robot: DreameRobot, places_path: str, host: str, port: int, label: str) -> None:
     controller = Controller(robot, PlaceStore(places_path), label)
-    server = ThreadingHTTPServer((host, port), make_handler(controller))
+    try:
+        server = ThreadingHTTPServer((host, port), make_handler(controller))
+    except OSError as exc:
+        raise SystemExit(
+            f"Impossibile usare la porta {port} ({exc.strerror}). Prova con un'altra porta, es. --port {port + 1}"
+        ) from exc
     shown = "localhost" if host in ("127.0.0.1", "0.0.0.0") else host
     print(f"Interfaccia pronta: apri http://{shown}:{port} nel browser  (Ctrl+C per uscire)")
     if host == "0.0.0.0":

@@ -167,6 +167,10 @@ const STATUS_IT = {
   ERROR: "Errore", SLEEPING: "Riposo", SLEEP: "Riposo", STANDBY: "Standby", FAST_MAPPING: "Mappatura",
   RETURNING: "Rientro alla base", CHARGING_COMPLETED: "Carica completa", DOCKED: "Alla base",
 };
+const ERROR_IT = {
+  WATER_TANK_DRY: "Serbatoio acqua della base vuoto", BATTERY_LOW: "Batteria scarica",
+  BOX_FULL: "Contenitore polvere pieno", BUMPER: "Paraurti bloccato", CLIFF: "Sensore anticaduta",
+};
 const SUCTION_IT = { QUIET: "Silenziosa", STANDARD: "Standard", STRONG: "Forte", TURBO: "Turbo" };
 
 let state = null;
@@ -223,7 +227,7 @@ function render() {
   $("stBattery").textContent = st.battery != null ? st.battery + "%" : "–";
   $("stBatteryBar").style.width = (st.battery || 0) + "%";
   $("stBatteryBar").style.background = st.battery < 20 ? "var(--err)" : st.battery < 40 ? "var(--warn)" : "var(--ok)";
-  $("stError").textContent = !st.error || st.error === "NO_ERROR" ? "nessuno" : st.error;
+  $("stError").textContent = !st.error || st.error === "NO_ERROR" ? "nessuno" : (ERROR_IT[st.error] || st.error);
   $("stSuction").textContent = SUCTION_IT[st.suction_level] || st.suction_level || "–";
   $("stPos").textContent = s.robot ? `${fmtXY(s.robot.x, s.robot.y)} · ${s.robot.angle}°`
                                    : (s.position_error ? "non disponibile" : "–");
