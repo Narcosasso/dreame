@@ -3,6 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="BOMBER">
 <title>Robot Dreame</title>
 <style>
   :root {
@@ -57,8 +60,9 @@
   .row { display: flex; gap: 8px; flex-wrap: wrap; }
   .row > button { flex: 1 1 auto; }
   .pad { display: grid; grid-template-columns: repeat(3, 64px); grid-template-rows: repeat(3, 64px);
-         gap: 6px; justify-content: center; margin: 6px 0 10px; user-select: none; -webkit-user-select: none; }
-  .pad button { font-size: 22px; padding: 0; }
+         gap: 6px; justify-content: center; margin: 6px 0 10px; user-select: none; -webkit-user-select: none;
+         -webkit-touch-callout: none; }
+  .pad button { font-size: 22px; padding: 0; touch-action: none; -webkit-tap-highlight-color: transparent; }
   .pad button.active { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
   .pad .stop { font-size: 13px; font-weight: 700; }
   .hint { font-size: 12px; color: var(--muted); margin: 6px 0 0; }
@@ -497,7 +501,11 @@ function release(dir) {
 function stopAll() { release(); act("/api/command", { cmd: "stop" }, "STOP"); }
 
 document.querySelectorAll("[data-dir]").forEach((b) => {
-  b.addEventListener("pointerdown", (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); press(b.dataset.dir); });
+  b.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    press(b.dataset.dir);
+    try { b.setPointerCapture(e.pointerId); } catch (_) { /* non tutti i browser lo consentono */ }
+  });
   ["pointerup", "pointercancel", "lostpointercapture"].forEach((t) => b.addEventListener(t, () => release(b.dataset.dir)));
 });
 const KEYS = { ArrowUp: "up", KeyW: "up", ArrowDown: "down", KeyS: "down", ArrowLeft: "left", KeyA: "left",
@@ -513,6 +521,10 @@ window.addEventListener("keydown", (e) => {
 });
 window.addEventListener("keyup", (e) => KEYS[e.code] && release(KEYS[e.code]));
 window.addEventListener("blur", () => release());
+// iPhone: app in background, schermo bloccato o menu contestuale -> frena subito
+document.addEventListener("visibilitychange", () => document.hidden && release());
+window.addEventListener("pagehide", () => release());
+$("pad").addEventListener("contextmenu", (e) => e.preventDefault());
 
 poll();
 setInterval(poll, 1000);
