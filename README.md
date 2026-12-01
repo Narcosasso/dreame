@@ -69,8 +69,11 @@ Il robot raggiunge i posti con la **sua** navigazione (LiDAR, evita gli ostacoli
 le coordinate sono in millimetri sulla mappa del robot. Se il robot rifà la mappa,
 i posti vanno salvati di nuovo.
 
-Per aprirla da telefono/tablet sulla stessa rete: `gui --host 0.0.0.0` (attenzione:
-non c'è password, chiunque sulla rete può muovere il robot).
+Per aprirla da telefono/tablet sulla stessa rete: `gui --host 0.0.0.0`. In questo caso
+la pagina chiede una **password** (scelta all'avvio, oppure dalla variabile
+`DREAME_GUI_PASSWORD`; il nome utente è indifferente). Se il programma gira in una VM
+VMware in NAT, aggiungi un inoltro di porta (Virtual Network Editor → VMnet8 → NAT
+Settings) e apri la porta nel firewall di Windows; dal telefono usa l'IP del PC host.
 
 ## 3. Collegarsi al robot vero
 

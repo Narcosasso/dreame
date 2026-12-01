@@ -40,6 +40,27 @@ def make_robot(args):
     return DreameRobot(MiioBackend(ip, token, timeout=args.timeout))
 
 
+def gui_password(host: str, disabled: bool) -> str | None:
+    """Fuori da localhost la pagina richiede una password (DREAME_GUI_PASSWORD o chiesta ora)."""
+    if host in ("127.0.0.1", "localhost", "::1") or disabled:
+        return None
+    password = os.environ.get("DREAME_GUI_PASSWORD")
+    if password:
+        return password
+    import getpass
+
+    print("La pagina sara' raggiungibile da altri dispositivi: scegli una password (min. 6 caratteri).")
+    for _ in range(3):
+        first = getpass.getpass("Password: ")
+        if len(first) < 6:
+            print("Troppo corta.")
+            continue
+        if getpass.getpass("Ripeti: ") == first:
+            return first
+        print("Non coincidono.")
+    sys.exit("Password non impostata: avvio annullato.")
+
+
 def print_dict(d) -> None:
     width = max((len(k) for k in d), default=0)
     for k, v in d.items():
@@ -238,17 +259,22 @@ def main(argv: list[str] | None = None) -> None:
         gui.add_argument("--port", type=int, default=8080)
         gui.add_argument(
             "--host", default="127.0.0.1",
-            help="0.0.0.0 per aprirla da telefono/tablet sulla stessa rete (senza password!)",
+            help="0.0.0.0 per aprirla da telefono/tablet sulla stessa rete (chiede una password)",
         )
         gui.add_argument("--places", default="places.json", help="file dove salvare i posti")
+        gui.add_argument(
+            "--no-password", action="store_true",
+            help="sconsigliato: rete aperta senza password",
+        )
         g = gui.parse_args(args.rest[1:])
+        password = gui_password(g.host, g.no_password)
         if args.ha:
             label = f"Home Assistant · {args.ha_entity}"
         elif args.sim:
             label = "SIMULATORE"
         else:
             label = args.ip or os.environ.get("DREAME_IP", "robot")
-        serve(robot, g.places, g.host, g.port, label)
+        serve(robot, g.places, g.host, g.port, label, password)
         return
     try:
         run_command(robot, args.rest)

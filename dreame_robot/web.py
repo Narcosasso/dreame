@@ -6,7 +6,11 @@ mappa, joystick, stato del robot e i posti memorizzati.
 
 from __future__ import annotations
 
+import base64
+import binascii
 import json
+import secrets
+import socket
 import threading
 import time
 from collections import deque
@@ -174,9 +178,31 @@ class Controller:
         self._event(f"Metodo 'vai al punto': {method}")
 
 
-def make_handler(controller: Controller):
+def make_handler(controller: Controller, password: str | None = None):
     class Handler(BaseHTTPRequestHandler):
         server_version = "DreameGUI/1.0"
+
+        def _authorized(self) -> bool:
+            """Password con HTTP Basic auth (il nome utente e' ignorato)."""
+            if not password:
+                return True
+            header = self.headers.get("Authorization", "")
+            if header.startswith("Basic "):
+                try:
+                    _, _, given = base64.b64decode(header[6:]).decode("utf-8").partition(":")
+                except (binascii.Error, UnicodeDecodeError):
+                    given = ""
+                if secrets.compare_digest(given.encode(), password.encode()):
+                    return True
+                time.sleep(1)  # rallenta chi prova password a raffica
+            body = b'{"error": "password richiesta"}'
+            self.send_response(HTTPStatus.UNAUTHORIZED)
+            self.send_header("WWW-Authenticate", 'Basic realm="Robot Dreame", charset="UTF-8"')
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return False
 
         def log_message(self, fmt, *args):  # niente log per ogni richiesta
             pass
@@ -193,6 +219,8 @@ def make_handler(controller: Controller):
             self._send(code, json.dumps(data).encode(), "application/json; charset=utf-8")
 
         def do_GET(self):
+            if not self._authorized():
+                return
             if self.path in ("/", "/index.html"):
                 self._send(200, (STATIC / "index.html").read_bytes(), "text/html; charset=utf-8")
             elif self.path == "/api/state":
@@ -201,6 +229,13 @@ def make_handler(controller: Controller):
                 self._json({"error": "non trovato"}, HTTPStatus.NOT_FOUND)
 
         def do_POST(self):
+            if not self._authorized():
+                return
+            # Solo richieste JSON: un altro sito aperto nel browser non puo' inviarle
+            # senza permesso (protezione CSRF, dato che il browser ricorda la password).
+            if not (self.headers.get("Content-Type") or "").startswith("application/json"):
+                self._json({"ok": False, "error": "richiesta non valida"}, HTTPStatus.UNSUPPORTED_MEDIA_TYPE)
+                return
             try:
                 length = int(self.headers.get("Content-Length") or 0)
                 body = json.loads(self.rfile.read(length) or b"{}") if length else {}
@@ -227,10 +262,22 @@ def make_handler(controller: Controller):
     return Handler
 
 
-def serve(robot: DreameRobot, places_path: str, host: str, port: int, label: str) -> None:
+def lan_ip() -> str | None:
+    """IP di questa macchina sulla rete locale (nessun pacchetto viene inviato)."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("10.255.255.255", 1))
+            return s.getsockname()[0]
+    except OSError:
+        return None
+
+
+def serve(
+    robot: DreameRobot, places_path: str, host: str, port: int, label: str, password: str | None = None
+) -> None:
     controller = Controller(robot, PlaceStore(places_path), label)
     try:
-        server = ThreadingHTTPServer((host, port), make_handler(controller))
+        server = ThreadingHTTPServer((host, port), make_handler(controller, password))
     except OSError as exc:
         raise SystemExit(
             f"Impossibile usare la porta {port} ({exc.strerror}). Prova con un'altra porta, es. --port {port + 1}"
@@ -238,7 +285,13 @@ def serve(robot: DreameRobot, places_path: str, host: str, port: int, label: str
     shown = "localhost" if host in ("127.0.0.1", "0.0.0.0") else host
     print(f"Interfaccia pronta: apri http://{shown}:{port} nel browser  (Ctrl+C per uscire)")
     if host == "0.0.0.0":
-        print("ATTENZIONE: chiunque sulla tua rete puo' aprire la pagina e muovere il robot.")
+        ip = lan_ip()
+        if ip:
+            print(f"Dal telefono (stessa rete): http://{ip}:{port}")
+        if password:
+            print("Accesso protetto da password (nome utente: qualsiasi).")
+        else:
+            print("ATTENZIONE: nessuna password, chiunque sulla tua rete puo' muovere il robot.")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

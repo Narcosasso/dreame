@@ -88,3 +88,46 @@ def test_save_here_without_position(tmp_path):
     assert controller.state()["robot"] is None
     with pytest.raises(ValueError, match="a mano"):
         controller.place(0, "save_here", {})
+
+
+def _request(url, body=None, auth=None, ctype="application/json"):
+    import base64
+
+    headers = {"Content-Type": ctype} if body is not None else {}
+    if auth is not None:
+        headers["Authorization"] = "Basic " + base64.b64encode(f"x:{auth}".encode()).decode()
+    data = None if body is None else json.dumps(body).encode()
+    req = urllib.request.Request(url, data=data, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return r.status
+    except urllib.error.HTTPError as e:
+        return e.code
+
+
+def test_password_and_csrf(tmp_path):
+    sim = SimulatorBackend(realtime=False)
+    controller = Controller(DreameRobot(sim), PlaceStore(tmp_path / "p.json"), "test")
+    server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(controller, password="segreta"))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        assert _request(base + "/") == 401
+        assert _request(base + "/api/state", auth="sbagliata") == 401
+        assert _request(base + "/api/state", auth="segreta") == 200
+        assert _request(base + "/api/command", {"cmd": "locate"}) == 401
+        assert _request(base + "/api/command", {"cmd": "locate"}, auth="segreta") == 200
+        # stesso comando "travestito" da form di un altro sito: rifiutato
+        assert _request(base + "/api/command", {"cmd": "locate"}, auth="segreta", ctype="text/plain") == 415
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_gui_password_rules(monkeypatch):
+    from dreame_robot.cli import gui_password
+
+    assert gui_password("127.0.0.1", False) is None
+    assert gui_password("0.0.0.0", True) is None
+    monkeypatch.setenv("DREAME_GUI_PASSWORD", "dal-env")
+    assert gui_password("0.0.0.0", False) == "dal-env"
