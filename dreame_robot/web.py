@@ -53,6 +53,15 @@ class Controller:
                 self._event(line, "sim")
             self.robot.backend.log.clear()
 
+    def _rooms(self) -> list[dict[str, Any]]:
+        fn = getattr(self.robot, "rooms", None) or getattr(self.robot.backend, "rooms", None)
+        if fn is None:
+            return []
+        try:
+            return fn()
+        except Exception:  # noqa: BLE001 - le stanze sono solo decorative
+            return []
+
     def _read_position(self):
         if self._position_error and time.monotonic() < self._position_retry_at:
             return None
@@ -76,6 +85,7 @@ class Controller:
             except (RobotError, MiioError) as exc:
                 status, error = None, str(exc)
             frame = self._read_position() if status is not None else None
+            rooms = self._rooms() if status is not None else []
             self._drain_sim_log()
         return {
             "label": self.label,
@@ -84,10 +94,12 @@ class Controller:
             "error": error,
             "status": status,
             "robot": frame.robot.to_dict() if frame else None,
-            "charger": frame.charger.to_dict() if frame else None,
+            "charger": frame.charger.to_dict() if frame and frame.charger else None,
+            "rooms": rooms,
             "position_error": self._position_error,
             "places": self.places.to_list(),
             "goto_method": self.goto_method,
+            "goto_methods": list(getattr(self.robot, "goto_methods", ())),
             "max_velocity": MAX_VELOCITY,
             "events": list(self.events),
         }
@@ -155,8 +167,9 @@ class Controller:
 
     def settings(self, body: dict[str, Any]) -> None:
         method = body.get("goto_method")
-        if method not in ("auto", "cruise", "zone"):
-            raise ValueError("goto_method deve essere auto, cruise o zone")
+        allowed = getattr(self.robot, "goto_methods", ())
+        if method not in allowed:
+            raise ValueError(f"goto_method non valido per questo collegamento (ammessi: {', '.join(allowed) or 'nessuno'})")
         self.goto_method = method
         self._event(f"Metodo 'vai al punto': {method}")
 

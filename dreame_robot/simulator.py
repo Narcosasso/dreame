@@ -137,6 +137,13 @@ class SimulatorBackend:
             return result
         return {"code": -1 if result else 0, "out": []}
 
+    def rooms(self) -> list[dict[str, Any]]:
+        """Stanze come rettangoli (per disegnarle sulla mappa della GUI)."""
+        return [
+            {"id": rid, "name": self.ROOMS[rid], "x0": cx - 1000, "y0": cy - 1000, "x1": cx + 1000, "y1": cy + 1000}
+            for rid, (cx, cy) in self.ROOM_CENTERS.items()
+        ]
+
     # ======================================================================
     # Helpers
     # ======================================================================

@@ -40,6 +40,8 @@ class RoomJob:
 
 
 class DreameRobot:
+    goto_methods = ("auto", "cruise", "zone")
+
     def __init__(self, backend: Backend):
         self.backend = backend
 

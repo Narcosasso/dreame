@@ -119,6 +119,32 @@ python -m dreame_robot status
 Gli **ID delle stanze** sono quelli della mappa salvata nel robot (spesso partono
 da 1 nell'ordine in cui l'app ha diviso le stanze). Prova `rooms 1` e guarda dove va.
 
+## 3b. Robot su app Dreamehome: passare da Home Assistant
+
+Se il robot è sull'app **Dreamehome** il token non è ottenibile: si passa da Home
+Assistant con l'integrazione [Tasshack/dreame-vacuum](https://github.com/Tasshack/dreame-vacuum)
+(da Home Assistant 2026.11 si installa dal **Marketplace** integrato, non più da HACS).
+
+1. In Home Assistant crea un **token di accesso a lunga durata** (profilo → Sicurezza).
+2. Salvalo in `~/.config/dreame/ha.env` (fuori dal repository) e proteggi il file con `chmod 600`:
+   ```
+   HA_URL=http://localhost:8123
+   HA_TOKEN=...
+   ```
+3. Usa `--ha` (l'entità predefinita è `vacuum.bomber`; per un altro robot usa `--ha-entity vacuum.<nome>`):
+   ```bash
+   python -m dreame_robot --ha status
+   python -m dreame_robot --ha locate
+   python -m dreame_robot --ha gui
+   ```
+
+Via Home Assistant la mappa mostra anche le **stanze**, la posizione arriva da
+`camera.<nome>_map` (attributo `vacuum_position`) e "vai al punto" usa il servizio
+`dreame_vacuum.vacuum_goto` (il metodo lo sceglie l'integrazione). I comandi passano
+dal cloud Dreame: aspettati qualche secondo di ritardo, soprattutto sulla posizione,
+e usa la guida manuale con calma. Al rilascio dei tasti l'interfaccia manda comunque
+"velocità zero".
+
 ## 4. Come funziona: MIoT in 30 secondi
 
 Ogni funzione del robot ha un indirizzo numerico:
@@ -144,6 +170,7 @@ dreame_robot/
   miio.py      protocollo UDP cifrato (AES) — come arrivano i byte al robot
   spec.py      mappa siid/piid/aiid e significato dei valori
   backends.py  robot vero (MiioBackend) o finto (SimulatorBackend), stessa interfaccia
+  ha.py        robot via Home Assistant (stessi metodi di robot.py)
   simulator.py robot finto che si muove su una mappa (mm), per provare tutto
   position.py  lettura posizione robot/base dal frame di mappa
   robot.py     API "umana": start(), clean_rooms(), go_to(), remote_move(), ...
@@ -153,7 +180,7 @@ dreame_robot/
   cli.py       riga di comando e shell interattiva
 examples/
   missione_pulizia.py   missione automatica con controlli di sicurezza
-tests/                  test con simulatore, finto robot UDP e server web
+tests/                  test con simulatore, finto robot UDP, finto Home Assistant e server web
 ```
 
 Test:

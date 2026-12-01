@@ -9,16 +9,17 @@
     --bg: #f4f5f7; --panel: #ffffff; --text: #1d2330; --muted: #6b7385; --line: #e3e6ec;
     --accent: #2563eb; --accent-text: #ffffff; --ok: #16a34a; --warn: #d97706; --err: #dc2626;
     --grid: #eceef2; --grid-major: #d9dce3; --robot: #2563eb; --base: #16a34a; --place: #9333ea;
-    --sel: #d97706; --trail: rgba(37, 99, 235, .25); --shadow: 0 1px 2px rgba(0,0,0,.06), 0 2px 8px rgba(0,0,0,.04);
+    --sel: #d97706; --room: rgba(100, 116, 139, .08); --room-line: rgba(100, 116, 139, .35); --trail: rgba(37, 99, 235, .25); --shadow: 0 1px 2px rgba(0,0,0,.06), 0 2px 8px rgba(0,0,0,.04);
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #11141a; --panel: #1a1e26; --text: #e6e9ef; --muted: #9aa3b5; --line: #2a303b;
       --accent: #3b82f6; --grid: #1f242d; --grid-major: #2b313c; --robot: #60a5fa; --base: #4ade80;
-      --place: #c084fc; --sel: #fbbf24; --trail: rgba(96, 165, 250, .3); --shadow: none;
+      --place: #c084fc; --sel: #fbbf24; --room: rgba(148, 163, 184, .07); --room-line: rgba(148, 163, 184, .3); --trail: rgba(96, 165, 250, .3); --shadow: none;
     }
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   body { margin: 0; font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
          background: var(--bg); color: var(--text); }
   header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
@@ -93,7 +94,7 @@
   <h1>🤖 Robot Dreame</h1>
   <span id="conn" class="badge">connessione…</span>
   <span class="spacer"></span>
-  <label class="inline">Vai al punto:
+  <label class="inline" id="methodBox">Vai al punto:
     <select id="method" title="Come mandare il robot in un punto">
       <option value="auto">auto</option>
       <option value="cruise">cruise (nativo)</option>
@@ -163,7 +164,8 @@ const STATUS_IT = {
   IDLE: "Fermo", PAUSED: "In pausa", CLEANING: "Pulizia", BACK_HOME: "Rientro alla base",
   CHARGING: "In carica", REMOTE_CONTROL: "Guida manuale", SEGMENT_CLEANING: "Pulizia stanze",
   ZONE_CLEANING: "Pulizia zona", CRUISING_POINT: "Verso un punto", CRUISING_PATH: "Percorso",
-  ERROR: "Errore", SLEEPING: "Riposo", STANDBY: "Standby", FAST_MAPPING: "Mappatura",
+  ERROR: "Errore", SLEEPING: "Riposo", SLEEP: "Riposo", STANDBY: "Standby", FAST_MAPPING: "Mappatura",
+  RETURNING: "Rientro alla base", CHARGING_COMPLETED: "Carica completa", DOCKED: "Alla base",
 };
 const SUCTION_IT = { QUIET: "Silenziosa", STANDARD: "Standard", STRONG: "Forte", TURBO: "Turbo" };
 
@@ -209,7 +211,11 @@ function render() {
   const conn = $("conn");
   if (!s.connected) { conn.textContent = "robot non raggiungibile"; conn.className = "badge off"; }
   else { conn.textContent = s.sim ? "SIMULATORE" : s.label; conn.className = "badge" + (s.sim ? " sim" : ""); }
+  const methods = s.goto_methods || [];
+  $("methodBox").hidden = methods.length === 0;
+  [...$("method").options].forEach((o) => (o.hidden = !methods.includes(o.value)));
   $("method").value = s.goto_method;
+  driveInterval = s.sim || methods.length ? 400 : 800; // via cloud: comandi piu' radi
   $("speed").max = s.max_velocity;
 
   const st = s.status || {};
@@ -354,6 +360,7 @@ function drawMap() {
   if (state.robot) pts.push(state.robot);
   state.places.forEach((p) => p.x != null && pts.push(p));
   if (selected) pts.push(selected);
+  (state.rooms || []).forEach((r) => pts.push({ x: r.x0, y: r.y0 }, { x: r.x1, y: r.y1 }));
   let minX = Math.min(...pts.map((p) => p.x)), maxX = Math.max(...pts.map((p) => p.x));
   let minY = Math.min(...pts.map((p) => p.y)), maxY = Math.max(...pts.map((p) => p.y));
   const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
@@ -374,6 +381,16 @@ function drawMap() {
     const [, py] = toPx({ x: 0, y: gy }); ctx.beginPath(); ctx.moveTo(0, py); ctx.lineTo(W, py); ctx.stroke();
   }
   ctx.fillStyle = col("--muted"); ctx.font = "11px system-ui"; ctx.fillText("griglia: 1 m", 8, H - 8);
+
+  // stanze (rettangoli approssimati)
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  (state.rooms || []).forEach((r) => {
+    const [ax, ay] = toPx({ x: r.x0, y: r.y1 }), [bx2, by2] = toPx({ x: r.x1, y: r.y0 });
+    ctx.fillStyle = col("--room"); ctx.fillRect(ax, ay, bx2 - ax, by2 - ay);
+    ctx.strokeStyle = col("--room-line"); ctx.lineWidth = 1; ctx.strokeRect(ax, ay, bx2 - ax, by2 - ay);
+    ctx.fillStyle = col("--muted"); ctx.font = "12px system-ui";
+    ctx.fillText(r.name, (ax + bx2) / 2, (ay + by2) / 2);
+  });
 
   // scia
   if (trail.length > 1) {
@@ -440,9 +457,11 @@ $("speed").oninput = (e) => ($("speedVal").textContent = e.target.value);
 
 // ---------- joystick ----------
 // Il robot esegue ogni comando per ~1 secondo: finche' tieni premuto ne mandiamo
-// uno nuovo ogni 400 ms. Se rilasci (o la pagina si chiude) il robot si ferma da solo.
+// uno nuovo ogni 400 ms (800 ms via Home Assistant/cloud). Al rilascio mandiamo
+// velocita' zero; se la pagina si chiude, il robot si ferma comunque da solo.
 const held = new Set();
 let driveTimer = null;
+let driveInterval = 400;
 function driveVector() {
   const v = Number($("speed").value);
   let vel = 0, rot = 0;
@@ -461,12 +480,15 @@ function press(dir) {
   held.add(dir);
   document.querySelector(`[data-dir=${dir}]`)?.classList.add("active");
   sendDrive();
-  if (!driveTimer) driveTimer = setInterval(sendDrive, 400);
+  if (!driveTimer) driveTimer = setInterval(sendDrive, driveInterval);
 }
 function release(dir) {
   if (dir) held.delete(dir); else held.clear();
   document.querySelectorAll("[data-dir]").forEach((b) => b.classList.toggle("active", held.has(b.dataset.dir)));
-  if (!held.size && driveTimer) { clearInterval(driveTimer); driveTimer = null; }
+  if (!held.size && driveTimer) {
+    clearInterval(driveTimer); driveTimer = null;
+    api("/api/move", { velocity: 0, rotation: 0 }).catch(() => {}); // frena subito
+  }
 }
 function stopAll() { release(); act("/api/command", { cmd: "stop" }, "STOP"); }
 

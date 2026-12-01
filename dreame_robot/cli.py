@@ -21,7 +21,15 @@ from .robot import DreameRobot, RobotError, RoomJob
 from .spec import SuctionLevel, WaterVolume, parse_enum
 
 
-def make_robot(args) -> DreameRobot:
+def make_robot(args):
+    if args.ha:
+        from .ha import HomeAssistantClient, HomeAssistantRobot, load_ha_config
+
+        try:
+            url, token = load_ha_config(args.ha_env)
+        except RobotError as exc:
+            sys.exit(str(exc))
+        return HomeAssistantRobot(HomeAssistantClient(url, token, timeout=max(args.timeout, 10)), args.ha_entity)
     if args.sim:
         speed = args.sim_speed or (1.0 if args.rest[:1] == ["gui"] else 60.0)
         return DreameRobot(SimulatorBackend(speed=speed))
@@ -86,6 +94,8 @@ def run_command(robot: DreameRobot, argv: list[str]) -> None:
     elif c == "scan":
         for r in robot.scan():
             print(f"  siid={r['siid']:<3} piid={r['piid']:<3} value={r.get('value')!r}")
+    elif c.startswith("raw-") and robot.backend is None:
+        raise RobotError("I comandi raw-* funzionano solo con la connessione locale (token) o col simulatore")
     elif c == "raw-get":
         print(robot.backend.get_properties([(args.siid, args.piid)]))
     elif c == "raw-set":
@@ -198,6 +208,9 @@ def main(argv: list[str] | None = None) -> None:
     root.add_argument("--token", help="token 32 caratteri esadecimali (o DREAME_TOKEN)")
     root.add_argument("--timeout", type=float, default=5.0)
     root.add_argument("--sim", action="store_true", help="usa il simulatore invece del robot vero")
+    root.add_argument("--ha", action="store_true", help="passa da Home Assistant (robot su app Dreamehome)")
+    root.add_argument("--ha-entity", default="vacuum.bomber", help="entita' vacuum in Home Assistant")
+    root.add_argument("--ha-env", help="file con HA_URL e HA_TOKEN (default ~/.config/dreame/ha.env)")
     root.add_argument(
         "--sim-speed", type=float, default=None,
         help="velocita' del tempo simulato (default: 60x nella shell, tempo reale nella GUI)",
@@ -229,7 +242,12 @@ def main(argv: list[str] | None = None) -> None:
         )
         gui.add_argument("--places", default="places.json", help="file dove salvare i posti")
         g = gui.parse_args(args.rest[1:])
-        label = "SIMULATORE" if args.sim else (args.ip or os.environ.get("DREAME_IP", "robot"))
+        if args.ha:
+            label = f"Home Assistant · {args.ha_entity}"
+        elif args.sim:
+            label = "SIMULATORE"
+        else:
+            label = args.ip or os.environ.get("DREAME_IP", "robot")
         serve(robot, g.places, g.host, g.port, label)
         return
     try:
