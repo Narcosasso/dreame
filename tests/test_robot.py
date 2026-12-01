@@ -53,8 +53,9 @@ def test_clean_rooms(robot, sim):
     sent = robot.clean_rooms([1, RoomJob(3, repeats=2, suction=SuctionLevel.TURBO)])
     assert sent["selects"] == [[1, 1, 1, 2, 1], [3, 2, 3, 2, 1]]
     assert robot.status()["status"] == "SEGMENT_CLEANING"
-    sim.advance(17 * 60)  # 2 stanze x ~8 minuti
-    assert robot.status()["status"] == "BACK_HOME"
+    sim.advance(17 * 60)  # 2 stanze x ~8 minuti, poi rientro
+    assert robot.status()["status"] in ("BACK_HOME", "CHARGING")
+    assert "stanza completata: Laboratorio" in sim.log
     with pytest.raises(RobotError):
         robot.clean_rooms([99])
 
@@ -67,11 +68,15 @@ def test_low_battery_refuses_start(robot, sim):
 
 
 def test_remote_control(robot, sim):
+    # ogni comando dura ~1 secondo: velocity in mm/s, rotation in gradi/s
     robot.remote_move(500)
+    sim.advance(1)
     robot.remote_move(0, 90)
+    sim.advance(1)
     robot.remote_move(500)
+    sim.advance(1)
     assert robot.status()["status"] == "REMOTE_CONTROL"
-    assert (round(sim.x, 2), round(sim.y, 2), sim.heading) == (0.5, 0.5, 90)
+    assert (round(sim.x), round(sim.y), round(sim.heading)) == (500, 500, 90)
     payload = json.loads(sim.values[(4, 15)])
     assert payload["spdv"] == 500 and payload["spdw"] == 0
     with pytest.raises(ValueError):
@@ -89,3 +94,46 @@ def test_consumables_reset(robot):
 def test_scan_finds_known_properties(robot):
     found = {(r["siid"], r["piid"]) for r in robot.scan()}
     assert (3, 1) in found and (2, 1) in found
+
+
+def test_position_and_go_to(robot, sim):
+    pos = robot.get_position()
+    assert (pos.x, pos.y) == (0, 0)  # sulla base
+
+    assert robot.go_to(2000, 1000) == "cruise"
+    assert robot.status()["status"] == "CRUISING_POINT"
+    sim.advance(30)
+    assert robot.status()["status"] == "IDLE"
+    pos = robot.get_position()
+    assert abs(pos.x - 2000) < 100 and abs(pos.y - 1000) < 100
+
+
+def test_go_to_falls_back_to_zone():
+    sim = SimulatorBackend(realtime=False, supports_cruise=False)
+    robot = DreameRobot(sim)
+    assert robot.go_to(-1500, 500) == "zone"
+    assert robot.status()["status"] == "ZONE_CLEANING"
+    sim.advance(60)
+    assert robot.status()["status"] == "IDLE"
+    pos = robot.get_position()
+    assert abs(pos.x + 1500) < 100 and abs(pos.y - 500) < 100
+    with pytest.raises(RobotError):
+        robot.go_to(0, 0, method="cruise")
+
+
+@pytest.mark.parametrize("mode, message", [("cloud", "cloud"), ("encrypted", "cifrata")])
+def test_position_unavailable(mode, message):
+    from dreame_robot.position import PositionUnavailable
+
+    robot = DreameRobot(SimulatorBackend(realtime=False, map_mode=mode))
+    with pytest.raises(PositionUnavailable, match=message):
+        robot.get_position()
+
+
+def test_map_frame_roundtrip():
+    from dreame_robot.position import Pose, decode_frame, encode_frame
+
+    frame = decode_frame(encode_frame(Pose(-1234, 5678, 270), Pose(10, -20, 90)))
+    assert frame.robot == Pose(-1234, 5678, 270)
+    assert frame.charger == Pose(10, -20, 90)
+    assert frame.frame_type == "I"

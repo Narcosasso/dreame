@@ -31,6 +31,11 @@ PROPERTIES: dict[str, tuple[int, int]] = {
     "remote_control": (4, 15),
     "cleaning_mode": (4, 23),
     "child_lock": (4, 27),
+    "map_data": (6, 1),  # mappa compressa (contiene la posizione del robot)
+    "frame_info": (6, 2),  # parametri richiesta mappa
+    "map_object_name": (6, 3),  # nome file mappa su cloud
+    "robot_time": (6, 5),
+    "old_map_data": (6, 13),
     "volume": (7, 1),
     "main_brush_hours_left": (9, 1),
     "main_brush_percent": (9, 2),
@@ -78,6 +83,7 @@ ACTIONS: dict[str, tuple[int, int]] = {
     "stop": (4, 2),
     "clear_warning": (4, 3),
     "start_washing": (4, 4),  # lavaggio mop alla base (se presente)
+    "request_map": (6, 1),
     "locate": (7, 1),  # "sono qui!"
     "play_sound": (7, 2),
     "reset_main_brush": (9, 1),
@@ -122,6 +128,7 @@ class State(IntEnum):
     RETURNING_AUTO_EMPTY = 28
     WAITING_FOR_TASK = 29
     STATION_CLEANING = 30
+    MONITORING = 98  # in viaggio verso un punto (go-to)
 
 
 class Status(IntEnum):
@@ -148,6 +155,8 @@ class Status(IntEnum):
     ZONE_CLEANING = 19
     SPOT_CLEANING = 20
     FAST_MAPPING = 21
+    CRUISING_PATH = 22  # percorso tra piu' punti
+    CRUISING_POINT = 23  # vai a un punto
 
 
 class ChargingStatus(IntEnum):
