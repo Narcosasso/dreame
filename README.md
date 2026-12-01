@@ -46,6 +46,32 @@ Missione automatica d'esempio:
 python examples/missione_pulizia.py --sim 1 2 3 --suction strong
 ```
 
+### Interfaccia grafica (mappa, joystick, 4 posti)
+
+```bash
+python -m dreame_robot --sim gui
+```
+
+Poi apri <http://localhost:8080> nel browser.
+
+- **Mappa**: robot (blu), base (verde), posti (viola), griglia da 1 m. Clicca un
+  punto per mandarci il robot ("Vai qui") o per salvarlo come uno dei 4 posti.
+- **Guida manuale**: tieni premute le frecce (o WASD). Ogni comando vale ~1 secondo:
+  se rilasci, o se la pagina si chiude, il robot si ferma da solo. Spazio = STOP.
+- **Posti memorizzati**: "Salva qui" memorizza la posizione attuale del robot,
+  "Vai" ce lo manda, "Modifica" per rinominare o inserire le coordinate a mano.
+  Tasti 1-4 = vai al posto. I posti sono salvati in `places.json`.
+- **Vai al punto** (in alto): `cruise` usa il comando nativo "vai al punto";
+  `zone` fa una mini-pulizia di 10x10 cm sul punto (funziona su tutti i modelli);
+  `auto` prova il primo e, se il robot lo rifiuta, usa il secondo.
+
+Il robot raggiunge i posti con la **sua** navigazione (LiDAR, evita gli ostacoli):
+le coordinate sono in millimetri sulla mappa del robot. Se il robot rifà la mappa,
+i posti vanno salvati di nuovo.
+
+Per aprirla da telefono/tablet sulla stessa rete: `gui --host 0.0.0.0` (attenzione:
+non c'è password, chiunque sulla rete può muovere il robot).
+
 ## 3. Collegarsi al robot vero
 
 Servono due cose: l'**IP** del robot e il suo **token**.
@@ -118,11 +144,16 @@ dreame_robot/
   miio.py      protocollo UDP cifrato (AES) — come arrivano i byte al robot
   spec.py      mappa siid/piid/aiid e significato dei valori
   backends.py  robot vero (MiioBackend) o finto (SimulatorBackend), stessa interfaccia
-  robot.py     API "umana": start(), clean_rooms(), remote_move(), ...
+  simulator.py robot finto che si muove su una mappa (mm), per provare tutto
+  position.py  lettura posizione robot/base dal frame di mappa
+  robot.py     API "umana": start(), clean_rooms(), go_to(), remote_move(), ...
+  places.py    i 4 posti memorizzati (file JSON)
+  web.py       server dell'interfaccia grafica
+  static/      pagina web (mappa, joystick, posti)
   cli.py       riga di comando e shell interattiva
 examples/
   missione_pulizia.py   missione automatica con controlli di sicurezza
-tests/                  test con simulatore e con un finto robot UDP
+tests/                  test con simulatore, finto robot UDP e server web
 ```
 
 Test:

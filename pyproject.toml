@@ -17,3 +17,6 @@ dreame = "dreame_robot.cli:main"
 
 [tool.setuptools]
 packages = ["dreame_robot"]
+
+[tool.setuptools.package-data]
+dreame_robot = ["static/*.html"]

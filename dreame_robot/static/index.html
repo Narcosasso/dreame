@@ -1,0 +1,495 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Robot Dreame</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --panel: #ffffff; --text: #1d2330; --muted: #6b7385; --line: #e3e6ec;
+    --accent: #2563eb; --accent-text: #ffffff; --ok: #16a34a; --warn: #d97706; --err: #dc2626;
+    --grid: #eceef2; --grid-major: #d9dce3; --robot: #2563eb; --base: #16a34a; --place: #9333ea;
+    --sel: #d97706; --trail: rgba(37, 99, 235, .25); --shadow: 0 1px 2px rgba(0,0,0,.06), 0 2px 8px rgba(0,0,0,.04);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #11141a; --panel: #1a1e26; --text: #e6e9ef; --muted: #9aa3b5; --line: #2a303b;
+      --accent: #3b82f6; --grid: #1f242d; --grid-major: #2b313c; --robot: #60a5fa; --base: #4ade80;
+      --place: #c084fc; --sel: #fbbf24; --trail: rgba(96, 165, 250, .3); --shadow: none;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         background: var(--bg); color: var(--text); }
+  header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+           padding: 12px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 18px; margin: 0; }
+  .badge { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--line); color: var(--muted); }
+  .badge.sim { background: #fef3c7; color: #92400e; }
+  .badge.off { background: #fee2e2; color: #991b1b; }
+  .spacer { flex: 1; }
+  main { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr); gap: 16px;
+         padding: 16px; max-width: 1280px; margin: 0 auto; }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; padding: 12px; } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px;
+          box-shadow: var(--shadow); min-width: 0; }
+  .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted);
+             margin: 0 0 10px; font-weight: 600; }
+  .stack { display: grid; gap: 16px; align-content: start; min-width: 0; }
+  button { font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--text);
+           border-radius: 8px; padding: 8px 12px; cursor: pointer; touch-action: manipulation; }
+  button:hover { border-color: var(--muted); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+  button.danger { background: var(--err); border-color: var(--err); color: #fff; }
+  input, select { font: inherit; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px;
+                  background: var(--bg); color: var(--text); min-width: 0; }
+  #map { width: 100%; aspect-ratio: 4 / 3; display: block; border-radius: 8px; background: var(--bg);
+         cursor: crosshair; touch-action: none; }
+  .map-foot { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; min-height: 38px;
+              color: var(--muted); font-size: 13px; }
+  .status-grid { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: 14px; }
+  .status-grid dt { color: var(--muted); }
+  .status-grid dd { margin: 0; font-weight: 500; overflow-wrap: anywhere; }
+  .battery { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; margin-top: 4px; }
+  .battery > div { height: 100%; background: var(--ok); transition: width .5s; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .row > button { flex: 1 1 auto; }
+  .pad { display: grid; grid-template-columns: repeat(3, 64px); grid-template-rows: repeat(3, 64px);
+         gap: 6px; justify-content: center; margin: 6px 0 10px; user-select: none; -webkit-user-select: none; }
+  .pad button { font-size: 22px; padding: 0; }
+  .pad button.active { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+  .pad .stop { font-size: 13px; font-weight: 700; }
+  .hint { font-size: 12px; color: var(--muted); margin: 6px 0 0; }
+  label.inline { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+  label.inline input[type=range] { flex: 1; }
+  .places { grid-column: 1 / -1; }
+  .places-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+  @media (max-width: 1000px) { .places-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 520px) { .places-grid { grid-template-columns: 1fr; } }
+  .place { border: 1px solid var(--line); border-radius: 10px; padding: 12px; display: grid; gap: 8px; min-width: 0; }
+  .place-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .num { width: 26px; height: 26px; border-radius: 50%; background: var(--place); color: #fff; flex: none;
+         display: grid; place-items: center; font-weight: 700; font-size: 13px; }
+  .place-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .coords { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .place form { display: grid; gap: 6px; }
+  .place form .xy { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .events { grid-column: 1 / -1; }
+  #events { list-style: none; margin: 0; padding: 0; max-height: 180px; overflow: auto; font-size: 13px;
+            font-variant-numeric: tabular-nums; }
+  #events li { padding: 3px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+  #events .t { color: var(--muted); margin-right: 8px; }
+  #events .error { color: var(--err); } #events .warn { color: var(--warn); } #events .sim { color: var(--muted); }
+  #toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); max-width: calc(100% - 32px);
+           background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 8px; opacity: 0;
+           transition: opacity .2s; pointer-events: none; z-index: 10; }
+  #toast.show { opacity: 1; }
+  #toast.error { background: var(--err); color: #fff; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🤖 Robot Dreame</h1>
+  <span id="conn" class="badge">connessione…</span>
+  <span class="spacer"></span>
+  <label class="inline">Vai al punto:
+    <select id="method" title="Come mandare il robot in un punto">
+      <option value="auto">auto</option>
+      <option value="cruise">cruise (nativo)</option>
+      <option value="zone">zone (mini-pulizia)</option>
+    </select>
+  </label>
+</header>
+
+<main>
+  <section class="card">
+    <h2>Mappa</h2>
+    <canvas id="map" width="800" height="600" aria-label="Mappa con robot, base e posti"></canvas>
+    <div class="map-foot" id="mapFoot">Clicca sulla mappa per scegliere un punto.</div>
+  </section>
+
+  <div class="stack">
+    <section class="card">
+      <h2>Stato</h2>
+      <dl class="status-grid">
+        <dt>Stato</dt><dd id="stStatus">–</dd>
+        <dt>Batteria</dt><dd><span id="stBattery">–</span><div class="battery"><div id="stBatteryBar" style="width:0"></div></div></dd>
+        <dt>Errore</dt><dd id="stError">–</dd>
+        <dt>Aspirazione</dt><dd id="stSuction">–</dd>
+        <dt>Posizione</dt><dd id="stPos">–</dd>
+      </dl>
+    </section>
+
+    <section class="card">
+      <h2>Comandi</h2>
+      <div class="row">
+        <button data-cmd="start">▶ Pulisci</button>
+        <button data-cmd="pause">⏸ Pausa</button>
+        <button data-cmd="home">⌂ Base</button>
+        <button data-cmd="locate">🔊 Trova</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Guida manuale</h2>
+      <div class="pad" id="pad">
+        <span></span><button data-dir="up" aria-label="Avanti">▲</button><span></span>
+        <button data-dir="left" aria-label="Sinistra">◀</button>
+        <button class="danger stop" id="stopBtn" aria-label="Stop">STOP</button>
+        <button data-dir="right" aria-label="Destra">▶</button>
+        <span></span><button data-dir="down" aria-label="Indietro">▼</button><span></span>
+      </div>
+      <label class="inline">Velocità <input type="range" id="speed" min="100" max="400" step="50" value="200"><span id="speedVal">200</span></label>
+      <p class="hint">Tieni premuto. Tastiera: frecce o WASD, spazio = STOP, 1-4 = vai al posto.</p>
+    </section>
+  </div>
+
+  <section class="card places">
+    <h2>Posti memorizzati</h2>
+    <div class="places-grid" id="places"></div>
+  </section>
+
+  <section class="card events">
+    <h2>Registro</h2>
+    <ul id="events"></ul>
+  </section>
+</main>
+<div id="toast" role="status"></div>
+
+<script>
+"use strict";
+const STATUS_IT = {
+  IDLE: "Fermo", PAUSED: "In pausa", CLEANING: "Pulizia", BACK_HOME: "Rientro alla base",
+  CHARGING: "In carica", REMOTE_CONTROL: "Guida manuale", SEGMENT_CLEANING: "Pulizia stanze",
+  ZONE_CLEANING: "Pulizia zona", CRUISING_POINT: "Verso un punto", CRUISING_PATH: "Percorso",
+  ERROR: "Errore", SLEEPING: "Riposo", STANDBY: "Standby", FAST_MAPPING: "Mappatura",
+};
+const SUCTION_IT = { QUIET: "Silenziosa", STANDARD: "Standard", STRONG: "Forte", TURBO: "Turbo" };
+
+let state = null;
+let selected = null;      // punto cliccato sulla mappa {x, y}
+let editing = null;       // indice del posto in modifica
+const trail = [];
+const $ = (id) => document.getElementById(id);
+
+// ---------- rete ----------
+async function api(path, body) {
+  const res = await fetch(path, body === undefined ? {} : {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.ok === false) throw new Error(data.error || res.statusText);
+  return data;
+}
+function toast(msg, isError = false) {
+  const t = $("toast");
+  t.textContent = msg; t.className = "show" + (isError ? " error" : "");
+  clearTimeout(toast._h); toast._h = setTimeout(() => (t.className = ""), 3500);
+}
+async function act(path, body, okMsg) {
+  try { const r = await api(path, body); if (okMsg) toast(okMsg); poll(); return r; }
+  catch (e) { toast(e.message, true); }
+}
+
+async function poll() {
+  try {
+    state = await api("/api/state");
+    render();
+  } catch (e) {
+    $("conn").textContent = "server non raggiungibile"; $("conn").className = "badge off";
+  }
+}
+
+// ---------- rendering ----------
+function fmtXY(x, y) { return `x ${(x / 1000).toFixed(2)} m · y ${(y / 1000).toFixed(2)} m`; }
+
+function render() {
+  const s = state;
+  const conn = $("conn");
+  if (!s.connected) { conn.textContent = "robot non raggiungibile"; conn.className = "badge off"; }
+  else { conn.textContent = s.sim ? "SIMULATORE" : s.label; conn.className = "badge" + (s.sim ? " sim" : ""); }
+  $("method").value = s.goto_method;
+  $("speed").max = s.max_velocity;
+
+  const st = s.status || {};
+  $("stStatus").textContent = STATUS_IT[st.status] || st.status || "–";
+  $("stBattery").textContent = st.battery != null ? st.battery + "%" : "–";
+  $("stBatteryBar").style.width = (st.battery || 0) + "%";
+  $("stBatteryBar").style.background = st.battery < 20 ? "var(--err)" : st.battery < 40 ? "var(--warn)" : "var(--ok)";
+  $("stError").textContent = !st.error || st.error === "NO_ERROR" ? "nessuno" : st.error;
+  $("stSuction").textContent = SUCTION_IT[st.suction_level] || st.suction_level || "–";
+  $("stPos").textContent = s.robot ? `${fmtXY(s.robot.x, s.robot.y)} · ${s.robot.angle}°`
+                                   : (s.position_error ? "non disponibile" : "–");
+  $("stPos").title = s.position_error || "";
+
+  if (s.robot) {
+    const last = trail[trail.length - 1];
+    if (!last || Math.hypot(last.x - s.robot.x, last.y - s.robot.y) > 30) trail.push({ x: s.robot.x, y: s.robot.y });
+    if (trail.length > 400) trail.shift();
+  }
+  if (editing === null) renderPlaces();
+  renderEvents();
+  renderMapFoot();
+  drawMap();
+}
+
+function renderPlaces() {
+  const box = $("places");
+  box.replaceChildren(...state.places.map((p, i) => {
+    const el = document.createElement("div");
+    el.className = "place";
+    const set = p.x != null && p.y != null;
+    el.innerHTML = `
+      <div class="place-head"><span class="num">${i + 1}</span><span class="place-name"></span></div>
+      <div class="coords">${set ? fmtXY(p.x, p.y) : "posizione non impostata"}</div>
+      <div class="row">
+        <button class="primary" data-a="go" ${set ? "" : "disabled"}>Vai</button>
+        <button data-a="save_here" title="Memorizza la posizione attuale del robot">Salva qui</button>
+      </div>
+      <div class="row">
+        <button data-a="edit">Modifica</button>
+        <button data-a="clear" ${set ? "" : "disabled"}>Cancella</button>
+      </div>`;
+    el.querySelector(".place-name").textContent = p.name;
+    el.querySelectorAll("button[data-a]").forEach((b) => b.onclick = () => placeAction(i, b.dataset.a));
+    return el;
+  }));
+}
+
+function placeAction(i, a) {
+  const p = state.places[i];
+  if (a === "edit") return openEditor(i);
+  if (a === "clear" && !confirm(`Cancellare la posizione di "${p.name}"?`)) return;
+  if (a === "save_here" && p.x != null && !confirm(`Sovrascrivere "${p.name}" con la posizione attuale?`)) return;
+  const msg = { go: `Vado a "${p.name}"`, save_here: `"${p.name}" memorizzato`, clear: "Posizione cancellata" }[a];
+  act(`/api/places/${i}/${a}`, {}, msg);
+}
+
+function openEditor(i) {
+  editing = i;
+  const p = state.places[i];
+  const card = $("places").children[i];
+  card.innerHTML = `
+    <div class="place-head"><span class="num">${i + 1}</span><strong>Modifica</strong></div>
+    <form>
+      <input name="name" maxlength="40" placeholder="Nome" required>
+      <div class="xy"><input name="x" type="number" step="1" placeholder="x (mm)"><input name="y" type="number" step="1" placeholder="y (mm)"></div>
+      <div class="row"><button class="primary" type="submit">Salva</button><button type="button" data-cancel>Annulla</button></div>
+    </form>`;
+  const f = card.querySelector("form");
+  f.name.value = p.name; f.x.value = p.x ?? ""; f.y.value = p.y ?? "";
+  f.name.focus();
+  const close = () => { editing = null; renderPlaces(); };
+  card.querySelector("[data-cancel]").onclick = close;
+  f.onsubmit = async (ev) => {
+    ev.preventDefault();
+    if ((f.x.value === "") !== (f.y.value === "")) return toast("Inserisci sia x sia y (o nessuna delle due)", true);
+    await act(`/api/places/${i}/edit`, { name: f.name.value, x: f.x.value, y: f.y.value }, "Salvato");
+    close();
+  };
+}
+
+function renderEvents() {
+  const ul = $("events");
+  ul.replaceChildren(...state.events.slice().reverse().map((e) => {
+    const li = document.createElement("li");
+    li.className = e.level;
+    const t = document.createElement("span"); t.className = "t"; t.textContent = e.t;
+    li.append(t, document.createTextNode(e.text));
+    return li;
+  }));
+}
+
+function renderMapFoot() {
+  const foot = $("mapFoot");
+  if (!selected) {
+    foot.textContent = state.robot ? "Clicca sulla mappa per scegliere un punto."
+      : "Posizione del robot non disponibile: puoi comunque inserire i posti a mano con 'Modifica'.";
+    return;
+  }
+  if (foot.dataset.sel === `${selected.x},${selected.y}`) return; // evita di ricreare i bottoni
+  foot.dataset.sel = `${selected.x},${selected.y}`;
+  foot.replaceChildren();
+  const label = document.createElement("span");
+  label.textContent = "Punto: " + fmtXY(selected.x, selected.y);
+  const go = document.createElement("button");
+  go.className = "primary"; go.textContent = "Vai qui";
+  go.onclick = () => act("/api/goto", selected, "Vado al punto scelto");
+  const save = document.createElement("select");
+  save.innerHTML = `<option value="">Salva come…</option>` +
+    state.places.map((p, i) => `<option value="${i}">${i + 1}. </option>`).join("");
+  [...save.options].slice(1).forEach((o, i) => (o.textContent += state.places[i].name));
+  save.onchange = async () => {
+    if (save.value === "") return;
+    const i = Number(save.value);
+    await act(`/api/places/${i}/edit`, { name: state.places[i].name, ...selected }, `Salvato in "${state.places[i].name}"`);
+    clearSel();
+  };
+  const cancel = document.createElement("button");
+  cancel.textContent = "✕"; cancel.setAttribute("aria-label", "Annulla selezione");
+  cancel.onclick = clearSel;
+  foot.append(label, go, save, cancel);
+}
+function clearSel() { selected = null; delete $("mapFoot").dataset.sel; render(); }
+
+// ---------- mappa ----------
+const canvas = $("map");
+let view = null; // trasformazione mm -> pixel
+
+function drawMap() {
+  const css = getComputedStyle(document.documentElement);
+  const col = (n) => css.getPropertyValue(n).trim();
+  const rect = canvas.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = Math.round(rect.width * dpr); canvas.height = Math.round(rect.height * dpr);
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const W = rect.width, H = rect.height;
+  ctx.clearRect(0, 0, W, H);
+
+  // area da mostrare: tutto cio' che conosciamo, minimo 4 x 3 metri
+  const pts = [{ x: 0, y: 0 }, ...trail];
+  if (state.charger) pts.push(state.charger);
+  if (state.robot) pts.push(state.robot);
+  state.places.forEach((p) => p.x != null && pts.push(p));
+  if (selected) pts.push(selected);
+  let minX = Math.min(...pts.map((p) => p.x)), maxX = Math.max(...pts.map((p) => p.x));
+  let minY = Math.min(...pts.map((p) => p.y)), maxY = Math.max(...pts.map((p) => p.y));
+  const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+  const spanX = Math.max(4000, (maxX - minX) * 1.25 + 1000), spanY = Math.max(3000, (maxY - minY) * 1.25 + 1000);
+  const scale = Math.min(W / spanX, H / spanY);
+  view = { scale, cx, cy, W, H };
+  const toPx = (p) => [W / 2 + (p.x - cx) * scale, H / 2 - (p.y - cy) * scale];
+
+  // griglia: 1 m
+  const x0 = cx - W / 2 / scale, x1 = cx + W / 2 / scale, y0 = cy - H / 2 / scale, y1 = cy + H / 2 / scale;
+  ctx.lineWidth = 1;
+  for (let gx = Math.ceil(x0 / 1000) * 1000; gx <= x1; gx += 1000) {
+    ctx.strokeStyle = gx === 0 ? col("--grid-major") : col("--grid");
+    const [px] = toPx({ x: gx, y: 0 }); ctx.beginPath(); ctx.moveTo(px, 0); ctx.lineTo(px, H); ctx.stroke();
+  }
+  for (let gy = Math.ceil(y0 / 1000) * 1000; gy <= y1; gy += 1000) {
+    ctx.strokeStyle = gy === 0 ? col("--grid-major") : col("--grid");
+    const [, py] = toPx({ x: 0, y: gy }); ctx.beginPath(); ctx.moveTo(0, py); ctx.lineTo(W, py); ctx.stroke();
+  }
+  ctx.fillStyle = col("--muted"); ctx.font = "11px system-ui"; ctx.fillText("griglia: 1 m", 8, H - 8);
+
+  // scia
+  if (trail.length > 1) {
+    ctx.strokeStyle = col("--trail"); ctx.lineWidth = 3; ctx.lineJoin = "round"; ctx.beginPath();
+    trail.forEach((p, i) => { const [x, y] = toPx(p); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+    ctx.stroke();
+  }
+
+  // base
+  const base = state.charger || { x: 0, y: 0 };
+  const [bx, by] = toPx(base);
+  ctx.fillStyle = col("--base"); ctx.fillRect(bx - 9, by - 9, 18, 18);
+  ctx.fillStyle = "#fff"; ctx.font = "bold 12px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.fillText("⌂", bx, by + 1);
+
+  // posti
+  state.places.forEach((p, i) => {
+    if (p.x == null) return;
+    const [x, y] = toPx(p);
+    ctx.fillStyle = col("--place"); ctx.beginPath(); ctx.arc(x, y, 12, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#fff"; ctx.font = "bold 12px system-ui"; ctx.fillText(String(i + 1), x, y + 1);
+    ctx.fillStyle = col("--text"); ctx.font = "12px system-ui"; ctx.textBaseline = "top";
+    ctx.fillText(p.name, x, y + 15); ctx.textBaseline = "middle";
+  });
+
+  // punto selezionato
+  if (selected) {
+    const [x, y] = toPx(selected);
+    ctx.strokeStyle = col("--sel"); ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(x, y, 10, 0, Math.PI * 2); ctx.moveTo(x - 15, y); ctx.lineTo(x + 15, y);
+    ctx.moveTo(x, y - 15); ctx.lineTo(x, y + 15); ctx.stroke();
+  }
+
+  // robot
+  if (state.robot) {
+    const [x, y] = toPx(state.robot);
+    const a = -state.robot.angle * Math.PI / 180;
+    ctx.fillStyle = col("--robot"); ctx.beginPath(); ctx.arc(x, y, 11, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 2.5; ctx.beginPath();
+    ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * 10, y + Math.sin(a) * 10); ctx.stroke();
+  }
+  ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
+}
+
+canvas.addEventListener("click", (ev) => {
+  if (!view) return;
+  const r = canvas.getBoundingClientRect();
+  const px = ev.clientX - r.left, py = ev.clientY - r.top;
+  selected = {
+    x: Math.round(view.cx + (px - view.W / 2) / view.scale),
+    y: Math.round(view.cy - (py - view.H / 2) / view.scale),
+  };
+  delete $("mapFoot").dataset.sel;
+  render();
+});
+window.addEventListener("resize", () => state && drawMap());
+
+// ---------- comandi ----------
+document.querySelectorAll("button[data-cmd]").forEach((b) =>
+  b.onclick = () => act("/api/command", { cmd: b.dataset.cmd }, b.textContent.trim()));
+$("stopBtn").onclick = stopAll;
+$("method").onchange = (e) => act("/api/settings", { goto_method: e.target.value }, "Metodo aggiornato");
+$("speed").oninput = (e) => ($("speedVal").textContent = e.target.value);
+
+// ---------- joystick ----------
+// Il robot esegue ogni comando per ~1 secondo: finche' tieni premuto ne mandiamo
+// uno nuovo ogni 400 ms. Se rilasci (o la pagina si chiude) il robot si ferma da solo.
+const held = new Set();
+let driveTimer = null;
+function driveVector() {
+  const v = Number($("speed").value);
+  let vel = 0, rot = 0;
+  if (held.has("up")) vel += v;
+  if (held.has("down")) vel -= v;
+  if (held.has("left")) rot += 90;
+  if (held.has("right")) rot -= 90;
+  return { velocity: vel, rotation: rot };
+}
+function sendDrive() {
+  const d = driveVector();
+  if (d.velocity || d.rotation) api("/api/move", d).catch((e) => { toast(e.message, true); release(); });
+}
+function press(dir) {
+  if (held.has(dir)) return;
+  held.add(dir);
+  document.querySelector(`[data-dir=${dir}]`)?.classList.add("active");
+  sendDrive();
+  if (!driveTimer) driveTimer = setInterval(sendDrive, 400);
+}
+function release(dir) {
+  if (dir) held.delete(dir); else held.clear();
+  document.querySelectorAll("[data-dir]").forEach((b) => b.classList.toggle("active", held.has(b.dataset.dir)));
+  if (!held.size && driveTimer) { clearInterval(driveTimer); driveTimer = null; }
+}
+function stopAll() { release(); act("/api/command", { cmd: "stop" }, "STOP"); }
+
+document.querySelectorAll("[data-dir]").forEach((b) => {
+  b.addEventListener("pointerdown", (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); press(b.dataset.dir); });
+  ["pointerup", "pointercancel", "lostpointercapture"].forEach((t) => b.addEventListener(t, () => release(b.dataset.dir)));
+});
+const KEYS = { ArrowUp: "up", KeyW: "up", ArrowDown: "down", KeyS: "down", ArrowLeft: "left", KeyA: "left",
+               ArrowRight: "right", KeyD: "right" };
+window.addEventListener("keydown", (e) => {
+  if (e.target.closest("input, select, textarea")) return;
+  if (KEYS[e.code]) { e.preventDefault(); press(KEYS[e.code]); }
+  else if (e.code === "Space") { e.preventDefault(); stopAll(); }
+  else if (/^Digit[1-4]$/.test(e.code) && state) {
+    const i = Number(e.code.slice(5)) - 1;
+    if (state.places[i]?.x != null) placeAction(i, "go");
+  }
+});
+window.addEventListener("keyup", (e) => KEYS[e.code] && release(KEYS[e.code]));
+window.addEventListener("blur", () => release());
+
+poll();
+setInterval(poll, 1000);
+</script>
+</body>
+</html>

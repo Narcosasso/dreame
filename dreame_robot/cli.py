@@ -23,7 +23,8 @@ from .spec import SuctionLevel, WaterVolume, parse_enum
 
 def make_robot(args) -> DreameRobot:
     if args.sim:
-        return DreameRobot(SimulatorBackend(speed=args.sim_speed))
+        speed = args.sim_speed or (1.0 if args.rest[:1] == ["gui"] else 60.0)
+        return DreameRobot(SimulatorBackend(speed=speed))
     ip = args.ip or os.environ.get("DREAME_IP")
     token = args.token or os.environ.get("DREAME_TOKEN")
     if not ip or not token:
@@ -197,7 +198,10 @@ def main(argv: list[str] | None = None) -> None:
     root.add_argument("--token", help="token 32 caratteri esadecimali (o DREAME_TOKEN)")
     root.add_argument("--timeout", type=float, default=5.0)
     root.add_argument("--sim", action="store_true", help="usa il simulatore invece del robot vero")
-    root.add_argument("--sim-speed", type=float, default=60.0, help="velocita' del tempo simulato")
+    root.add_argument(
+        "--sim-speed", type=float, default=None,
+        help="velocita' del tempo simulato (default: 60x nella shell, tempo reale nella GUI)",
+    )
     root.add_argument("rest", nargs=argparse.REMAINDER, help="comando (usa 'help' per l'elenco)")
     args = root.parse_args(argv)
 
@@ -206,11 +210,27 @@ def main(argv: list[str] | None = None) -> None:
         print()
         build_command_parser().print_help()
         print("\n  shell                 modalita' interattiva (consigliata col simulatore)")
+        print("  gui [--port 8080] [--host 127.0.0.1] [--places places.json]")
+        print("                        interfaccia grafica nel browser")
         return
 
     robot = make_robot(args)
     if args.rest[0] == "shell":
         Shell(robot).cmdloop()
+        return
+    if args.rest[0] == "gui":
+        from .web import serve
+
+        gui = argparse.ArgumentParser(prog="dreame gui")
+        gui.add_argument("--port", type=int, default=8080)
+        gui.add_argument(
+            "--host", default="127.0.0.1",
+            help="0.0.0.0 per aprirla da telefono/tablet sulla stessa rete (senza password!)",
+        )
+        gui.add_argument("--places", default="places.json", help="file dove salvare i posti")
+        g = gui.parse_args(args.rest[1:])
+        label = "SIMULATORE" if args.sim else (args.ip or os.environ.get("DREAME_IP", "robot"))
+        serve(robot, g.places, g.host, g.port, label)
         return
     try:
         run_command(robot, args.rest)
